@@ -5,7 +5,7 @@ import com.examguard.exception.ResourceNotFoundException;
 import com.examguard.offline.entity.CustodyEvent;
 import com.examguard.offline.entity.WatermarkRecord;
 import com.examguard.offline.repository.CustodyEventRepository;
-import com.examguard.offline.repository.WatermarkRecordRepository;
+import com.examguard.offline.repository.OfflineWatermarkRecordRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,10 +22,8 @@ import java.util.Locale;
 import java.util.Map;
 
 @Service
+@Transactional
 public class CustodyEventService {
-
-    private final CustodyEventRepository custodyEventRepository;
-    private final WatermarkRecordRepository watermarkRecordRepository;
 
     private static final String GENESIS_HASH = "0".repeat(64);
 
@@ -38,24 +36,22 @@ public class CustodyEventService {
             "SEALED"
     );
 
+    private final CustodyEventRepository custodyEventRepository;
+    private final OfflineWatermarkRecordRepository watermarkRecordRepository;
+
     public CustodyEventService(
             CustodyEventRepository custodyEventRepository,
-            WatermarkRecordRepository watermarkRecordRepository) {
+            OfflineWatermarkRecordRepository watermarkRecordRepository) {
+
         this.custodyEventRepository = custodyEventRepository;
         this.watermarkRecordRepository = watermarkRecordRepository;
     }
 
-    @Transactional
     public CustodyEvent createEvent(CustodyEvent event) {
 
         if (event == null) {
-            throw new IllegalArgumentException(
-                    "Custody event is required");
+            throw new IllegalArgumentException("Custody event is required");
         }
-
-        // Never trust hash values supplied by the client.
-        event.setPreviousHash(null);
-        event.setEventHash(null);
 
         if (event.getWatermarkRecordId() == null
                 || event.getWatermarkRecordId() <= 0) {
@@ -71,8 +67,7 @@ public class CustodyEventService {
 
         if (event.getEventType() == null
                 || event.getEventType().isBlank()) {
-            throw new IllegalArgumentException(
-                    "Event type is required");
+            throw new IllegalArgumentException("Event type is required");
         }
 
         String eventType = event.getEventType()
@@ -83,23 +78,18 @@ public class CustodyEventService {
 
         List<CustodyEvent> history =
                 custodyEventRepository
-                        .findByWatermarkRecordIdOrderByEventTimeAsc(
+                        .findByWatermarkRecordIdOrderByEventTimeAscIdAsc(
                                 event.getWatermarkRecordId());
 
-        // Verify the existing chain before making changes.
         if (!history.isEmpty()
-                && !verifyWatermarkHistory(
-                event.getWatermarkRecordId())) {
+                && !verifyWatermarkHistory(event.getWatermarkRecordId())) {
             throw new IllegalStateException(
                     "Custody history integrity verification failed. "
                             + "No new event can be added.");
         }
 
-        // Reject repeated event types for this watermark.
-        if (custodyEventRepository
-                .existsByWatermarkRecordIdAndEventType(
-                        event.getWatermarkRecordId(),
-                        eventType)) {
+        if (custodyEventRepository.existsByWatermarkRecordIdAndEventType(
+                event.getWatermarkRecordId(), eventType)) {
             throw new IllegalArgumentException(
                     "Duplicate custody event rejected: " + eventType);
         }
@@ -118,23 +108,19 @@ public class CustodyEventService {
                             + "Initialize legacy custody hashes first.");
         }
 
-        // Set the previous hash on the server.
+        // Never accept client-supplied hash values or timestamps.
         event.setPreviousHash(previousHash);
-
-        // Always use server time for newly created custody events.
+        event.setEventHash(null);
         event.setEventTime(LocalDateTime.now());
 
-        // Save first to obtain the database-generated ID.
         CustodyEvent savedEvent =
                 custodyEventRepository.saveAndFlush(event);
 
-        // Calculate the hash on the server.
         savedEvent.setEventHash(calculateEventHash(savedEvent));
 
         CustodyEvent hashedEvent =
-                custodyEventRepository.save(savedEvent);
+                custodyEventRepository.saveAndFlush(savedEvent);
 
-        // Synchronize the watermark's current status.
         record.setStatus(eventType);
         watermarkRecordRepository.save(record);
 
@@ -142,6 +128,7 @@ public class CustodyEventService {
     }
 
     private void validateEventType(String eventType) {
+
         if (!LIFECYCLE.contains(eventType)) {
             throw new IllegalArgumentException(
                     "Invalid custody event type. Allowed values: "
@@ -180,8 +167,7 @@ public class CustodyEventService {
 
         if (newIndex != lastIndex + 1) {
             throw new IllegalArgumentException(
-                    "Invalid custody sequence. Expected: "
-                            + expectedEvent);
+                    "Invalid custody sequence. Expected: " + expectedEvent);
         }
     }
 
@@ -221,7 +207,7 @@ public class CustodyEventService {
 
         List<CustodyEvent> history =
                 custodyEventRepository
-                        .findByWatermarkRecordIdOrderByEventTimeAsc(
+                        .findByWatermarkRecordIdOrderByEventTimeAscIdAsc(
                                 watermarkRecordId);
 
         if (history.isEmpty()) {
@@ -255,10 +241,8 @@ public class CustodyEventService {
         return true;
     }
 
-    // Generate a read-only custody integrity report.
     @Transactional(readOnly = true)
-    public Map<String, Object> getIntegrityReport(
-            Long watermarkRecordId) {
+    public Map<String, Object> getIntegrityReport(Long watermarkRecordId) {
 
         if (watermarkRecordId == null || watermarkRecordId <= 0) {
             throw new IllegalArgumentException(
@@ -268,12 +252,11 @@ public class CustodyEventService {
         WatermarkRecord record = watermarkRecordRepository
                 .findById(watermarkRecordId)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Watermark record not found: "
-                                + watermarkRecordId));
+                        "Watermark record not found: " + watermarkRecordId));
 
         List<CustodyEvent> history =
                 custodyEventRepository
-                        .findByWatermarkRecordIdOrderByEventTimeAsc(
+                        .findByWatermarkRecordIdOrderByEventTimeAscIdAsc(
                                 watermarkRecordId);
 
         boolean integrityVerified =
@@ -311,28 +294,32 @@ public class CustodyEventService {
         return report;
     }
 
+    @Transactional(readOnly = true)
     public CustodyEvent getById(Long id) {
+
         return custodyEventRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Custody event not found: " + id));
     }
 
+    @Transactional(readOnly = true)
     public List<CustodyEvent> getAllEvents() {
         return custodyEventRepository.findAll();
     }
 
-    public List<CustodyEvent> getEventsByWatermark(
-            Long watermarkRecordId) {
+    @Transactional(readOnly = true)
+    public List<CustodyEvent> getEventsByWatermark(Long watermarkRecordId) {
+
         return custodyEventRepository
-                .findByWatermarkRecordIdOrderByEventTimeAsc(
+                .findByWatermarkRecordIdOrderByEventTimeAscIdAsc(
                         watermarkRecordId);
     }
 
+    @Transactional(readOnly = true)
     public List<CustodyEvent> getEventsByType(String eventType) {
 
         if (eventType == null || eventType.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Event type is required");
+            throw new IllegalArgumentException("Event type is required");
         }
 
         return custodyEventRepository.findByEventType(

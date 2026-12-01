@@ -1,0 +1,24 @@
+﻿# Python
+**/venv/
+**/ocr-venv/
+**/__pycache__/
+*.py[cod]
+
+# Java
+**/target/
+
+# Node
+**/node_modules/
+
+# IntelliJ
+.idea/
+**/.idea/
+
+# Logs
+*.log
+hs_err_pid*.log
+
+# Secrets
+.env
+.env.*
+!.env.example

@@ -1,3 +1,4 @@
+
 package com.examguard.paper.controller;
 
 import com.examguard.audit.service.AuditLogService;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -96,8 +98,13 @@ public class QuestionPaperController {
 
     // ==========================================
     // GET DECRYPTED PAPER CONTENT
+    // ZERO TRUST AUTHORIZATION
     // ==========================================
 
+    @PreAuthorize(
+            "hasAnyRole('ADMIN', 'EXAMINER', " +
+                    "'EXAM_OFFICER', 'INVESTIGATOR')"
+    )
     @GetMapping("/{id}/content")
     public QuestionPaperResponse getDecryptedContent(
             @PathVariable Long id,
@@ -114,8 +121,7 @@ public class QuestionPaperController {
                         paper
                 );
 
-        String identifier =
-                principal.getName();
+        String identifier = principal.getName();
 
         // ==========================================
         // ACCESS DENIED
@@ -128,22 +134,18 @@ public class QuestionPaperController {
             );
 
             boolean suspicious =
-                    securityThreatService
-                            .isSuspicious(identifier);
-
-            String auditStatus =
-                    suspicious
-                            ? "SUSPICIOUS"
-                            : "DENIED";
+                    securityThreatService.isSuspicious(
+                            identifier
+                    );
 
             auditLogService.createLog(
                     null,
-                    principal.getName(),
+                    identifier,
                     "ACCESS_PAPER_CONTENT",
                     "QUESTION_PAPER",
                     id,
                     request.getRemoteAddr(),
-                    auditStatus
+                    suspicious ? "SUSPICIOUS" : "DENIED"
             );
 
             // ==========================================
@@ -154,7 +156,7 @@ public class QuestionPaperController {
 
                 auditLogService.createLog(
                         null,
-                        principal.getName(),
+                        identifier,
                         "THREAT_DETECTED",
                         "SECURITY_SYSTEM",
                         id,
@@ -162,7 +164,6 @@ public class QuestionPaperController {
                         "ALERT"
                 );
 
-                // Send event to Kafka
                 SecurityEvent securityEvent =
                         new SecurityEvent(
                                 "THREAT_DETECTED",
@@ -170,7 +171,7 @@ public class QuestionPaperController {
                                 id,
                                 request.getRemoteAddr(),
                                 "Repeated unauthorized access attempt",
-                                java.time.LocalDateTime.now()
+                                LocalDateTime.now()
                         );
 
                 securityEventProducer.publishSecurityEvent(
@@ -191,12 +192,11 @@ public class QuestionPaperController {
         // ==========================================
 
         String content =
-                questionPaperService
-                        .decryptPaperContent(id);
+                questionPaperService.decryptPaperContent(id);
 
         auditLogService.createLog(
                 null,
-                principal.getName(),
+                identifier,
                 "ACCESS_PAPER_CONTENT",
                 "QUESTION_PAPER",
                 id,
@@ -219,6 +219,10 @@ public class QuestionPaperController {
     // VERIFY PAPER INTEGRITY
     // ==========================================
 
+    @PreAuthorize(
+            "hasAnyRole('ADMIN', 'EXAMINER', " +
+                    "'EXAM_OFFICER', 'INVESTIGATOR')"
+    )
     @GetMapping("/{id}/integrity")
     public Map<String, Object> verifyIntegrity(
             @PathVariable Long id,
@@ -226,8 +230,7 @@ public class QuestionPaperController {
             HttpServletRequest request) {
 
         boolean integrityValid =
-                questionPaperService
-                        .verifyPaperIntegrity(id);
+                questionPaperService.verifyPaperIntegrity(id);
 
         auditLogService.createLog(
                 null,
@@ -236,9 +239,7 @@ public class QuestionPaperController {
                 "QUESTION_PAPER",
                 id,
                 request.getRemoteAddr(),
-                integrityValid
-                        ? "SUCCESS"
-                        : "FAILED"
+                integrityValid ? "SUCCESS" : "FAILED"
         );
 
         return Map.of(
@@ -268,7 +269,7 @@ public class QuestionPaperController {
     }
 
     // ==========================================
-    // SUBMIT PAPER
+    // SUBMIT PAPER FOR APPROVAL
     // ==========================================
 
     @PreAuthorize("hasAnyRole('ADMIN', 'EXAMINER')")
@@ -279,8 +280,7 @@ public class QuestionPaperController {
             HttpServletRequest request) {
 
         QuestionPaper paper =
-                questionPaperService
-                        .submitForApproval(id);
+                questionPaperService.submitForApproval(id);
 
         auditLogService.createLog(
                 null,
@@ -307,8 +307,7 @@ public class QuestionPaperController {
             HttpServletRequest request) {
 
         QuestionPaper paper =
-                questionPaperService
-                        .approvePaper(id);
+                questionPaperService.approvePaper(id);
 
         auditLogService.createLog(
                 null,
@@ -335,8 +334,7 @@ public class QuestionPaperController {
             HttpServletRequest request) {
 
         QuestionPaper paper =
-                questionPaperService
-                        .releasePaper(id);
+                questionPaperService.releasePaper(id);
 
         auditLogService.createLog(
                 null,

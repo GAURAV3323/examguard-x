@@ -58,7 +58,7 @@ public class CustodyIntegrityService {
     public boolean verifyWatermarkHistory(Long watermarkRecordId) {
         List<CustodyEvent> events =
                 custodyEventRepository
-                        .findByWatermarkRecordIdOrderByEventTimeAsc(
+                        .findByWatermarkRecordIdOrderByEventTimeAscIdAsc(
                                 watermarkRecordId);
 
         // An empty history cannot establish integrity.

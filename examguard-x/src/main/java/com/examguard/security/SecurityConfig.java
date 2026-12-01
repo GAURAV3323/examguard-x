@@ -1,20 +1,18 @@
+
 package com.examguard.security;
 
 import com.examguard.auth.security.JwtAuthenticationFilter;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -30,149 +28,48 @@ public class SecurityConfig {
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter) {
-
-        this.jwtAuthenticationFilter =
-                jwtAuthenticationFilter;
+        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
     }
-
-    // ==========================================
-    // PASSWORD ENCODER
-    // ==========================================
-
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-
-        return new BCryptPasswordEncoder();
-    }
-
-    // ==========================================
-    // CORS
-    // ==========================================
-
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
-
-        CorsConfiguration configuration =
-                new CorsConfiguration();
-
-        configuration.setAllowedOrigins(
-                List.of(
-                        "http://localhost:5173"
-                )
-        );
-
-        configuration.setAllowedMethods(
-                List.of(
-                        "GET",
-                        "POST",
-                        "PUT",
-                        "DELETE",
-                        "OPTIONS"
-                )
-        );
-
-        configuration.setAllowedHeaders(
-                List.of(
-                        "Authorization",
-                        "Content-Type"
-                )
-        );
-
-        configuration.setAllowCredentials(true);
-
-        UrlBasedCorsConfigurationSource source =
-                new UrlBasedCorsConfigurationSource();
-
-        source.registerCorsConfiguration(
-                "/**",
-                configuration
-        );
-
-        return source;
-    }
-
-    // ==========================================
-    // SECURITY FILTER CHAIN
-    // ==========================================
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http)
-            throws Exception {
+            HttpSecurity http) throws Exception {
 
         http
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
 
-                // ==========================================
-                // CSRF
-                // ==========================================
+                .csrf(csrf -> csrf.disable())
 
-                .csrf(csrf ->
-                        csrf.disable()
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
-
-                // ==========================================
-                // CORS
-                // ==========================================
-
-                .cors(cors ->
-                        cors.configurationSource(
-                                corsConfigurationSource()
-                        )
-                )
-
-                // ==========================================
-                // AUTHORIZATION
-                // ==========================================
 
                 .authorizeHttpRequests(auth -> auth
-
-                        // ----------------------------------
-                        // Authentication APIs
-                        // ----------------------------------
-
-                        .requestMatchers(
-                                "/api/auth/**"
-                        ).permitAll()
-
-                        // ----------------------------------
-                        // Backend health
-                        // ----------------------------------
-
+                        // Public endpoints
                         .requestMatchers(
                                 "/",
-                                "/error"
-                        ).permitAll()
-
-                        // ----------------------------------
-                        // Security threat APIs
-                        // ----------------------------------
-
-                        .requestMatchers(
-                                "/api/security/threats",
+                                "/error",
+                                "/api/auth/**",
                                 "/api/security/threats/**",
-                                "/api/security/threat-status/**"
+                                "/api/system/health",
+                                "/api/ai/**",
+                                "/actuator/health",
+                                "/actuator/health/**"
                         ).permitAll()
 
-                        // ----------------------------------
-                        // AUTH DEBUG
-                        // JWT REQUIRED
-                        // ----------------------------------
-
+                        // Swagger documentation
                         .requestMatchers(
-                                "/api/debug/auth"
-                        ).authenticated()
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs/**",
+                                "/v3/api-docs.yaml"
+                        ).permitAll()
 
-                        // ----------------------------------
-                        // EVERYTHING ELSE
-                        // ----------------------------------
+                        // Protected endpoints
+                        .requestMatchers("/api/debug/auth").authenticated()
 
-                        .anyRequest()
-                        .authenticated()
+                        .anyRequest().authenticated()
                 )
-
-                // ==========================================
-                // JWT FILTER
-                // ==========================================
 
                 .addFilterBefore(
                         jwtAuthenticationFilter,
@@ -180,5 +77,37 @@ public class SecurityConfig {
                 );
 
         return http.build();
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+
+        CorsConfiguration configuration = new CorsConfiguration();
+
+        configuration.setAllowedOrigins(
+                List.of("http://localhost:5173", "http://localhost:5174")
+        );
+
+        configuration.setAllowedMethods(
+                List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+        );
+
+        configuration.setAllowedHeaders(
+                List.of("Authorization", "Content-Type")
+        );
+
+        configuration.setAllowCredentials(true);
+
+        UrlBasedCorsConfigurationSource source =
+                new UrlBasedCorsConfigurationSource();
+
+        source.registerCorsConfiguration("/**", configuration);
+
+        return source;
     }
 }

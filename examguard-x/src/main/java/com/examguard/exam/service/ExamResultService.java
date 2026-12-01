@@ -1,5 +1,7 @@
+
 package com.examguard.exam.service;
 
+import com.examguard.exam.entity.AttemptStatus;
 import com.examguard.exam.entity.ExamAttempt;
 import com.examguard.exam.entity.ExamResult;
 import com.examguard.exam.entity.StudentAnswer;
@@ -10,10 +12,12 @@ import com.examguard.question.entity.Question;
 import com.examguard.question.repository.QuestionRepository;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 @Service
+@Transactional
 public class ExamResultService {
 
     private final ExamResultRepository examResultRepository;
@@ -33,65 +37,62 @@ public class ExamResultService {
         this.questionRepository = questionRepository;
     }
 
-    // ==========================================
     // GENERATE RESULT
-    // ==========================================
-
     public ExamResult generateResult(Long attemptId) {
 
-        ExamAttempt attempt =
-                examAttemptRepository.findById(attemptId)
-                        .orElseThrow(() ->
-                                new RuntimeException(
-                                        "Exam attempt not found"
-                                ));
+        ExamAttempt attempt = examAttemptRepository.findById(attemptId)
+                .orElseThrow(() ->
+                        new RuntimeException("Exam attempt not found"));
+
+        if (attempt.getStatus() != AttemptStatus.SUBMITTED &&
+                attempt.getStatus() != AttemptStatus.AUTO_SUBMITTED) {
+
+            throw new RuntimeException(
+                    "Result can only be generated after submission");
+        }
 
         List<StudentAnswer> answers =
-                studentAnswerRepository
-                        .findByAttemptId(attemptId);
+                studentAnswerRepository.findByAttemptId(attemptId);
 
-        // Get questions belonging to this exam
         List<Question> questions =
-                questionRepository
-                        .findByExam(attempt.getExam());
+                questionRepository.findByExam(attempt.getExam());
 
         int totalQuestions = questions.size();
 
-        int attemptedQuestions =
-                (int) answers.stream()
-                        .filter(answer ->
-                                answer.getSelectedAnswer() != null
-                                        && !answer.getSelectedAnswer()
-                                        .isBlank())
-                        .count();
+        int attemptedQuestions = (int) answers.stream()
+                .filter(answer ->
+                        answer.getSelectedAnswer() != null &&
+                                !answer.getSelectedAnswer().isBlank())
+                .count();
 
-        int correctAnswers =
-                (int) answers.stream()
-                        .filter(StudentAnswer::getCorrect)
-                        .count();
+        int correctAnswers = (int) answers.stream()
+                .filter(answer ->
+                        Boolean.TRUE.equals(answer.getCorrect()))
+                .count();
 
-        int wrongAnswers =
-                attemptedQuestions - correctAnswers;
+        int wrongAnswers = attemptedQuestions - correctAnswers;
 
-        int totalMarks =
-                questions.stream()
-                        .mapToInt(Question::getMarks)
-                        .sum();
+        int totalMarks = questions.stream()
+                .mapToInt(question ->
+                        question.getMarks() == null
+                                ? 0
+                                : question.getMarks())
+                .sum();
 
-        int obtainedMarks =
-                answers.stream()
-                        .mapToInt(StudentAnswer::getMarksObtained)
-                        .sum();
+        int obtainedMarks = answers.stream()
+                .mapToInt(answer ->
+                        answer.getMarksObtained() == null
+                                ? 0
+                                : answer.getMarksObtained())
+                .sum();
 
-        double percentage =
-                totalMarks == 0
-                        ? 0.0
-                        : ((double) obtainedMarks / totalMarks) * 100;
+        double percentage = totalMarks == 0
+                ? 0.0
+                : ((double) obtainedMarks / totalMarks) * 100;
 
-        ExamResult result =
-                examResultRepository
-                        .findByAttemptId(attemptId)
-                        .orElse(new ExamResult());
+        ExamResult result = examResultRepository
+                .findByAttemptId(attemptId)
+                .orElse(new ExamResult());
 
         result.setAttempt(attempt);
         result.setTotalQuestions(totalQuestions);
@@ -105,17 +106,16 @@ public class ExamResultService {
         return examResultRepository.save(result);
     }
 
-    // ==========================================
     // GET RESULT
-    // ==========================================
-
+    @Transactional(readOnly = true)
     public ExamResult getResult(Long attemptId) {
 
-        return examResultRepository
-                .findByAttemptId(attemptId)
+        if (!examAttemptRepository.existsById(attemptId)) {
+            throw new RuntimeException("Exam attempt not found");
+        }
+
+        return examResultRepository.findByAttemptId(attemptId)
                 .orElseThrow(() ->
-                        new RuntimeException(
-                                "Result not generated yet"
-                        ));
+                        new RuntimeException("Result not generated yet"));
     }
 }

@@ -31,3 +31,100 @@ build/
 
 ### VS Code ###
 .vscode/
+# IntelliJ
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+ocr-venv/
+venv/
+
+# Java
+target/
+
+# Logs
+hs_err_pid*.log
+*.log
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+# Python
+**/venv/
+**/ocr-venv/
+**/__pycache__/
+*.py[cod]
+
+# Java
+**/target/
+
+# Node
+**/node_modules/
+
+# IntelliJ
+.idea/
+**/.idea/
+
+# Logs
+*.log
+hs_err_pid*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+# Python
+**/venv/
+**/ocr-venv/
+**/__pycache__/
+*.py[cod]
+
+# Java
+**/target/
+
+# Node
+**/node_modules/
+
+# IntelliJ
+.idea/
+**/.idea/
+
+# Logs
+*.log
+hs_err_pid*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+@'
+# Python
+**/venv/
+**/ocr-venv/
+**/__pycache__/
+*.py[cod]
+
+# Java
+**/target/
+
+# Node
+**/node_modules/
+
+# IntelliJ
+.idea/
+**/.idea/
+
+# Logs
+*.log
+hs_err_pid*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+'@ | Set-Content -Encoding utf8 .gitignore

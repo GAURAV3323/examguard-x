@@ -3,6 +3,7 @@ package com.examguard.offline.service;
 
 import com.examguard.offline.entity.CustodyEvent;
 import com.examguard.offline.repository.CustodyEventRepository;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,12 +12,15 @@ import java.util.List;
 @Service
 public class CustodyIntegrityMigrationService {
 
+    private static final String GENESIS_HASH = "0".repeat(64);
+
     private final CustodyEventRepository custodyEventRepository;
     private final CustodyEventService custodyEventService;
 
     public CustodyIntegrityMigrationService(
             CustodyEventRepository custodyEventRepository,
             CustodyEventService custodyEventService) {
+
         this.custodyEventRepository = custodyEventRepository;
         this.custodyEventService = custodyEventService;
     }
@@ -24,9 +28,14 @@ public class CustodyIntegrityMigrationService {
     @Transactional
     public int initializeHashes(Long watermarkRecordId) {
 
+        if (watermarkRecordId == null || watermarkRecordId <= 0) {
+            throw new IllegalArgumentException(
+                    "Valid watermark record ID is required.");
+        }
+
         List<CustodyEvent> events =
                 custodyEventRepository
-                        .findByWatermarkRecordIdOrderByEventTimeAsc(
+                        .findByWatermarkRecordIdOrderByEventTimeAscIdAsc(
                                 watermarkRecordId);
 
         if (events.isEmpty()) {
@@ -35,18 +44,19 @@ public class CustodyIntegrityMigrationService {
                             + watermarkRecordId);
         }
 
-        // Do not overwrite an existing hash chain.
+        // Never overwrite an existing or partially initialized chain.
         boolean alreadyInitialized = events.stream()
-                .anyMatch(event -> event.getEventHash() != null
-                        || event.getPreviousHash() != null);
+                .anyMatch(event ->
+                        event.getEventHash() != null
+                                || event.getPreviousHash() != null);
 
         if (alreadyInitialized) {
             throw new IllegalStateException(
-                    "Some hashes already exist. Automatic migration "
-                            + "is blocked to avoid overwriting history.");
+                    "Hashes already exist. Migration blocked to protect "
+                            + "existing custody history.");
         }
 
-        String previousHash = "0".repeat(64);
+        String previousHash = GENESIS_HASH;
 
         for (CustodyEvent event : events) {
 
@@ -60,7 +70,7 @@ public class CustodyIntegrityMigrationService {
             previousHash = currentHash;
         }
 
-        custodyEventRepository.saveAll(events);
+        custodyEventRepository.saveAllAndFlush(events);
 
         return events.size();
     }

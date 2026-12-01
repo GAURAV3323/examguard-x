@@ -9,27 +9,26 @@ import jakarta.validation.constraints.Positive;
 
 import java.time.LocalDateTime;
 
-@Entity
-@Table(name = "watermark_records")
+@Entity(name = "OfflineWatermarkRecord")
+@Table(name = "offline_watermark_records")
 public class WatermarkRecord {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @NotNull(message = "Paper ID is required")
-    @Positive(message = "Paper ID must be positive")
-    @Column(nullable = false)
+    @NotNull
+    @Positive
     private Long paperId;
 
-    @Column(nullable = false, unique = true)
+    @NotBlank
+    @Column(unique = true, nullable = false)
     private String watermarkCode;
 
-    @NotBlank(message = "Recipient name is required")
-    @Column(nullable = false)
+    @NotBlank
     private String recipientName;
 
-    @Email(message = "Recipient email must be valid")
+    @Email
     private String recipientEmail;
 
     private String examCenter;
@@ -38,26 +37,27 @@ public class WatermarkRecord {
 
     private LocalDateTime issuedAt;
 
-    private String issuedBy;
+    private Long issuedBy;
 
     private String status;
 
-    public WatermarkRecord() {
-    }
-
     @PrePersist
-    protected void onCreate() {
+    public void prePersist() {
         if (issuedAt == null) {
             issuedAt = LocalDateTime.now();
         }
 
-        if (status == null || status.isBlank()) {
+        if (status == null) {
             status = "ISSUED";
         }
     }
 
     public Long getId() {
         return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
     }
 
     public Long getPaperId() {
@@ -112,11 +112,15 @@ public class WatermarkRecord {
         return issuedAt;
     }
 
-    public String getIssuedBy() {
+    public void setIssuedAt(LocalDateTime issuedAt) {
+        this.issuedAt = issuedAt;
+    }
+
+    public Long getIssuedBy() {
         return issuedBy;
     }
 
-    public void setIssuedBy(String issuedBy) {
+    public void setIssuedBy(Long issuedBy) {
         this.issuedBy = issuedBy;
     }
 

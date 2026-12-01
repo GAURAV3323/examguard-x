@@ -9,7 +9,7 @@ import java.util.List;
 public interface CustodyEventRepository
         extends JpaRepository<CustodyEvent, Long> {
 
-    List<CustodyEvent> findByWatermarkRecordIdOrderByEventTimeAsc(
+    List<CustodyEvent> findByWatermarkRecordIdOrderByEventTimeAscIdAsc(
             Long watermarkRecordId
     );
 

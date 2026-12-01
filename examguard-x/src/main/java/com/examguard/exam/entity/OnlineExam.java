@@ -1,3 +1,4 @@
+
 package com.examguard.exam.entity;
 
 import jakarta.persistence.*;
@@ -11,6 +12,9 @@ public class OnlineExam {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "paper_id")
+    private Long paperId;
 
     @Column(nullable = false)
     private String examName;
@@ -45,6 +49,14 @@ public class OnlineExam {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getPaperId() {
+        return paperId;
+    }
+
+    public void setPaperId(Long paperId) {
+        this.paperId = paperId;
     }
 
     public String getExamName() {
@@ -115,4 +127,3 @@ public class OnlineExam {
         return createdAt;
     }
 }
-

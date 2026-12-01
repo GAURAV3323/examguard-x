@@ -1,3 +1,4 @@
+
 package com.examguard.auth.service;
 
 import com.examguard.auth.dto.LoginRequest;
@@ -6,7 +7,9 @@ import com.examguard.auth.mfa.MfaService;
 import com.examguard.auth.security.JwtService;
 import com.examguard.security.threat.service.SecurityThreatService;
 import com.examguard.user.entity.User;
+import com.examguard.user.entity.UserRole;
 import com.examguard.user.repository.UserRepository;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +30,7 @@ public class AuthService {
             JwtService jwtService,
             MfaService mfaService,
             SecurityThreatService securityThreatService) {
+
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
@@ -34,9 +38,50 @@ public class AuthService {
         this.securityThreatService = securityThreatService;
     }
 
+    // STUDENT REGISTRATION
+    public String registerStudent(
+            String name,
+            String email,
+            String password) {
+
+        if (name == null || name.isBlank()) {
+            throw new RuntimeException("Name is required");
+        }
+
+        if (email == null || email.isBlank()
+                || !email.trim().matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$")) {
+            throw new RuntimeException("Enter a valid email address");
+        }
+
+        if (password == null || password.length() < 8) {
+            throw new RuntimeException("Password must contain at least 8 characters");
+        }
+
+        String cleanEmail = email.trim().toLowerCase();
+
+        if (userRepository.findByEmail(cleanEmail).isPresent()) {
+            throw new RuntimeException("An account with this email already exists");
+        }
+
+        User user = new User();
+        user.setName(name.trim());
+        user.setEmail(cleanEmail);
+        user.setPassword(passwordEncoder.encode(password));
+
+        // Public registration can ONLY create STUDENT accounts.
+        user.setRole(UserRole.STUDENT);
+        user.setActive(true);
+
+        userRepository.save(user);
+
+        return "Student account created successfully. You can now log in.";
+    }
+
     // PASSWORD LOGIN
     public String login(LoginRequest request) {
-        if (request == null || request.getEmail() == null || request.getEmail().isBlank()) {
+
+        if (request == null || request.getEmail() == null
+                || request.getEmail().isBlank()) {
             throw new RuntimeException("Invalid email or password");
         }
 
@@ -48,29 +93,26 @@ public class AuthService {
                     return new RuntimeException("Invalid email or password");
                 });
 
-        // Check account status
         if (!user.isActive()) {
             securityThreatService.recordFailedAccess(identifier);
             throw new RuntimeException("User account is inactive");
         }
 
-        // Check password
         if (request.getPassword() == null
-                || !passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+                || !passwordEncoder.matches(
+                request.getPassword(), user.getPassword())) {
             securityThreatService.recordFailedAccess(identifier);
             throw new RuntimeException("Invalid email or password");
         }
 
-        // Reset the in-memory failed-attempt counter after successful password authentication.
         securityThreatService.resetFailedAttempts(identifier);
 
-        // Generate MFA code
         String mfaCode = mfaService.generateCode();
+
         user.setMfaCode(mfaCode);
         user.setMfaCodeExpiry(LocalDateTime.now().plusMinutes(5));
         userRepository.save(user);
 
-        // Prototype MFA code output (replace with email/SMS delivery in a production system).
         System.out.println("=================================");
         System.out.println("MFA CODE FOR " + user.getEmail() + " : " + mfaCode);
         System.out.println("=================================");
@@ -79,7 +121,10 @@ public class AuthService {
     }
 
     // VERIFY MFA
-    public LoginResponse verifyMfa(String email, String enteredCode) {
+    public LoginResponse verifyMfa(
+            String email,
+            String enteredCode) {
+
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
@@ -87,12 +132,11 @@ public class AuthService {
             throw new RuntimeException("User account is inactive");
         }
 
-        // Check whether MFA verification is pending
-        if (user.getMfaCode() == null || user.getMfaCodeExpiry() == null) {
+        if (user.getMfaCode() == null
+                || user.getMfaCodeExpiry() == null) {
             throw new RuntimeException("No MFA verification is pending");
         }
 
-        // Check MFA expiry
         if (LocalDateTime.now().isAfter(user.getMfaCodeExpiry())) {
             user.setMfaCode(null);
             user.setMfaCodeExpiry(null);
@@ -100,18 +144,15 @@ public class AuthService {
             throw new RuntimeException("MFA code has expired");
         }
 
-        // Check MFA code
         if (!mfaService.verifyCode(user.getMfaCode(), enteredCode)) {
             throw new RuntimeException("Invalid MFA code");
         }
 
-        // MFA success: generate JWT
         String token = jwtService.generateToken(
                 user.getEmail(),
                 user.getRole().name()
         );
 
-        // Remove the used MFA code
         user.setMfaCode(null);
         user.setMfaCodeExpiry(null);
         userRepository.save(user);

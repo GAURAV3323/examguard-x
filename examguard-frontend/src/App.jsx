@@ -1,7 +1,10 @@
+
 import { useEffect, useState } from "react";
 import Login from "./components/login";
 import MfaVerify from "./components/MfaVerify";
 import CreatePaper from "./components/CreatePaper";
+import OnlineExam from "./components/OnlineExam";
+import OfflineExam from "./components/OfflineExam";
 
 const BACKEND_URL = "http://localhost:8080";
 
@@ -9,82 +12,105 @@ function App() {
     const [screen, setScreen] = useState("login");
     const [email, setEmail] = useState("");
 
-    const [backendStatus, setBackendStatus] =
-        useState("Checking...");
+    const [backendStatus, setBackendStatus] = useState("Checking...");
+
+    const [systemHealth, setSystemHealth] = useState({
+        backend: "UNKNOWN",
+        database: "UNKNOWN",
+        redis: "UNKNOWN",
+        kafka: "UNKNOWN",
+        aiService: "UNKNOWN"
+    });
+
+    const [healthLoading, setHealthLoading] = useState(false);
 
     const [papers, setPapers] = useState([]);
     const [threats, setThreats] = useState([]);
 
-    const [securityDashboard, setSecurityDashboard] =
-        useState(null);
+    const [securityDashboard, setSecurityDashboard] = useState(null);
 
     const [error, setError] = useState("");
-    const [actionMessage, setActionMessage] =
-        useState("");
+    const [actionMessage, setActionMessage] = useState("");
 
-    const [selectedPaper, setSelectedPaper] =
-        useState(null);
+    const [selectedPaper, setSelectedPaper] = useState(null);
 
-    const [loadingContent, setLoadingContent] =
-        useState(false);
+    const [loadingContent, setLoadingContent] = useState(false);
+    const [activePage, setActivePage] = useState("Dashboard");
+    const [darkMode, setDarkMode] = useState(false);
+
+    const [originalFile, setOriginalFile] = useState(null);
+    const [suspectedFile, setSuspectedFile] = useState(null);
+    const [detectionResult, setDetectionResult] = useState(null);
+    const [detectionLoading, setDetectionLoading] = useState(false);
 
     useEffect(() => {
         checkBackend();
+        checkSystemHealth();
     }, []);
 
-    // ==========================================
-    // GET TOKEN
-    // ==========================================
-
     const getToken = () => {
-        return localStorage.getItem(
-            "examguard_token"
-        );
+        return localStorage.getItem("examguard_token");
     };
-
-    // ==========================================
-    // CHECK BACKEND
-    // ==========================================
 
     const checkBackend = async () => {
         try {
-            const response = await fetch(
-                BACKEND_URL + "/"
-            );
+            const response = await fetch(BACKEND_URL + "/");
 
             if (!response.ok) {
-                throw new Error(
-                    "Backend returned status " +
-                    response.status
-                );
+                throw new Error("Backend returned status " + response.status);
             }
 
             const data = await response.json();
 
             setBackendStatus(
-                data.status === "UP"
-                    ? "Connected"
-                    : "Backend responded"
+                data.status === "UP" ? "Connected" : "Backend responded"
             );
-
         } catch (error) {
-
             console.error(error);
-
-            setBackendStatus(
-                "Backend connection failed"
-            );
+            setBackendStatus("Backend connection failed");
         }
     };
 
-    // ==========================================
-    // LOAD QUESTION PAPERS
-    // ==========================================
-
-    const loadPapers = async () => {
+    const checkSystemHealth = async () => {
+        setHealthLoading(true);
 
         try {
+            const response = await fetch(
+                BACKEND_URL + "/api/system/health"
+            );
 
+            if (!response.ok) {
+                throw new Error(
+                    "Health API returned status " + response.status
+                );
+            }
+
+            const data = await response.json();
+
+            setSystemHealth({
+                backend: data.backend || "UNKNOWN",
+                database: data.database || "UNKNOWN",
+                redis: data.redis || "UNKNOWN",
+                kafka: data.kafka || "UNKNOWN",
+                aiService: data.aiService || "UNKNOWN"
+            });
+        } catch (error) {
+            console.error("System health error:", error);
+
+            setSystemHealth({
+                backend: "UNKNOWN",
+                database: "UNKNOWN",
+                redis: "UNKNOWN",
+                kafka: "UNKNOWN",
+                aiService: "UNKNOWN"
+            });
+        } finally {
+            setHealthLoading(false);
+        }
+    };
+
+    const loadPapers = async () => {
+        try {
             const token = getToken();
 
             if (!token) {
@@ -97,50 +123,28 @@ function App() {
                 {
                     method: "GET",
                     headers: {
-                        Authorization:
-                            "Bearer " + token
+                        Authorization: "Bearer " + token
                     }
                 }
             );
 
             if (!response.ok) {
-                throw new Error(
-                    "Paper API failed: " +
-                    response.status
-                );
+                throw new Error("Paper API failed: " + response.status);
             }
 
-            const data =
-                await response.json();
+            const data = await response.json();
 
-            setPapers(
-                Array.isArray(data)
-                    ? data
-                    : []
-            );
-
+            setPapers(Array.isArray(data) ? data : []);
             setError("");
-
         } catch (error) {
-
             console.error(error);
-
-            setError(
-                "Unable to load question papers."
-            );
-
+            setError("Unable to load question papers.");
             setPapers([]);
         }
     };
 
-    // ==========================================
-    // LOAD SECURITY THREATS + DASHBOARD
-    // ==========================================
-
     const loadThreats = async () => {
-
         try {
-
             const token = getToken();
 
             if (!token) {
@@ -150,184 +154,107 @@ function App() {
             }
 
             const headers = {
-                Authorization:
-                    "Bearer " + token,
-
-                "Content-Type":
-                    "application/json"
+                Authorization: "Bearer " + token,
+                "Content-Type": "application/json"
             };
 
-            // ==========================================
-            // LOAD THREATS
-            // ==========================================
+            const threatResponse = await fetch(
+                BACKEND_URL + "/api/security/threat-status/all",
+                {
+                    method: "GET",
+                    headers
+                }
+            );
 
-            const threatResponse =
-                await fetch(
-                    BACKEND_URL +
-                    "/api/security/threat-status/all",
-                    {
-                        method: "GET",
-                        headers: headers
-                    }
-                );
-
-            const threatData =
-                await threatResponse.json();
+            const threatData = await threatResponse.json();
 
             if (!threatResponse.ok) {
-
                 throw new Error(
-                    threatData.message ||
-                    "Threat API failed"
+                    threatData.message || "Threat API failed"
                 );
             }
 
             setThreats(
-                Array.isArray(threatData)
-                    ? threatData
-                    : []
+                Array.isArray(threatData) ? threatData : []
             );
 
-            // ==========================================
-            // LOAD SECURITY DASHBOARD
-            // ==========================================
+            const dashboardResponse = await fetch(
+                BACKEND_URL + "/api/security/threat-status/dashboard",
+                {
+                    method: "GET",
+                    headers
+                }
+            );
 
-            const dashboardResponse =
-                await fetch(
-                    BACKEND_URL +
-                    "/api/security/threat-status/dashboard",
-                    {
-                        method: "GET",
-                        headers: headers
-                    }
-                );
-
-            const dashboardData =
-                await dashboardResponse.json();
+            const dashboardData = await dashboardResponse.json();
 
             if (!dashboardResponse.ok) {
-
                 throw new Error(
                     dashboardData.message ||
                     "Security dashboard API failed"
                 );
             }
 
-            setSecurityDashboard(
-                dashboardData
-            );
-
+            setSecurityDashboard(dashboardData);
             setError("");
-
         } catch (error) {
-
-            console.error(
-                "Security API error:",
-                error
-            );
-
+            console.error("Security API error:", error);
             setThreats([]);
             setSecurityDashboard(null);
         }
     };
 
-    // ==========================================
-    // MFA REQUIRED
-    // ==========================================
-
-    const handleMfaRequired = (
-        userEmail
-    ) => {
-
+    const handleMfaRequired = (userEmail) => {
         setEmail(userEmail);
-
         setScreen("mfa");
     };
 
-    // ==========================================
-    // LOGIN SUCCESS
-    // ==========================================
-
     const handleLoginSuccess = () => {
-
         setScreen("dashboard");
-
         loadPapers();
-
         loadThreats();
+        checkSystemHealth();
     };
 
-    // ==========================================
-    // LOGOUT
-    // ==========================================
-
     const handleLogout = () => {
-
-        localStorage.removeItem(
-            "examguard_token"
-        );
-
-        localStorage.removeItem(
-            "examguard_user"
-        );
+        localStorage.removeItem("examguard_token");
+        localStorage.removeItem("examguard_user");
 
         setPapers([]);
-
         setThreats([]);
-
         setSecurityDashboard(null);
-
         setEmail("");
-
         setSelectedPaper(null);
-
+        setDetectionResult(null);
+        setOriginalFile(null);
+        setSuspectedFile(null);
         setScreen("login");
     };
 
-    // ==========================================
-    // PAPER CREATED
-    // ==========================================
-
     const handlePaperCreated = () => {
-
         loadPapers();
     };
 
-    // ==========================================
-    // PAPER WORKFLOW ACTION
-    // ==========================================
-
-    const performPaperAction = async (
-        paperId,
-        action
-    ) => {
-
+    const performPaperAction = async (paperId, action) => {
         try {
-
             setActionMessage("");
-
             setError("");
 
             const token = getToken();
 
-            const response =
-                await fetch(
-                    `${BACKEND_URL}/api/papers/${paperId}/${action}`,
-                    {
-                        method: "POST",
-
-                        headers: {
-                            Authorization:
-                                "Bearer " + token
-                        }
+            const response = await fetch(
+                `${BACKEND_URL}/api/papers/${paperId}/${action}`,
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer " + token
                     }
-                );
+                }
+            );
 
-            const text =
-                await response.text();
+            const text = await response.text();
 
             if (!response.ok) {
-
                 throw new Error(
                     text ||
                     `Action failed with status ${response.status}`
@@ -339,66 +266,40 @@ function App() {
             );
 
             await loadPapers();
-
         } catch (error) {
-
-            console.error(
-                "Paper action error:",
-                error
-            );
-
-            setError(
-                error.message ||
-                "Paper action failed."
-            );
+            console.error("Paper action error:", error);
+            setError(error.message || "Paper action failed.");
         }
     };
 
-// ==========================================
-// VIEW SECURE PAPER CONTENT
-// ==========================================
-
-    const viewSecureContent = async (
-        paperId
-    ) => {
-
+    const viewSecureContent = async (paperId) => {
         try {
-
             setLoadingContent(true);
-
             setError("");
-
             setActionMessage("");
-
             setSelectedPaper(null);
 
             const token = getToken();
 
             if (!token) {
-
                 throw new Error(
                     "Authentication token not found. Please login again."
                 );
             }
 
-            const response =
-                await fetch(
-                    `${BACKEND_URL}/api/papers/${paperId}/content`,
-                    {
-                        method: "GET",
-
-                        headers: {
-                            Authorization:
-                                "Bearer " + token
-                        }
+            const response = await fetch(
+                `${BACKEND_URL}/api/papers/${paperId}/content`,
+                {
+                    method: "GET",
+                    headers: {
+                        Authorization: "Bearer " + token
                     }
-                );
+                }
+            );
 
-            const data =
-                await response.json();
+            const data = await response.json();
 
             if (!response.ok) {
-
                 throw new Error(
                     data.message ||
                     `Unable to access secure content. Status: ${response.status}`
@@ -410,939 +311,1061 @@ function App() {
             setActionMessage(
                 "Secure question paper content accessed successfully."
             );
-
         } catch (error) {
-
-            console.error(
-                "Secure content error:",
-                error
-            );
-
+            console.error("Secure content error:", error);
             setError(
-                error.message ||
-                "Unable to access secure paper content."
+                error.message || "Unable to access secure paper content."
             );
-
         } finally {
-
             setLoadingContent(false);
         }
     };
 
-// ==========================================
-// LOGIN SCREEN
-// ==========================================
+    const detectPaperLeak = async () => {
+        if (!originalFile || !suspectedFile) {
+            setError("Please upload both PDF files.");
+            return;
+        }
+
+        if (
+            !originalFile.name.toLowerCase().endsWith(".pdf") ||
+            !suspectedFile.name.toLowerCase().endsWith(".pdf")
+        ) {
+            setError("Only PDF files are allowed.");
+            return;
+        }
+
+        if (
+            originalFile.size > 10 * 1024 * 1024 ||
+            suspectedFile.size > 10 * 1024 * 1024
+        ) {
+            setError("Each PDF must be smaller than 10 MB.");
+            return;
+        }
+
+        try {
+            setDetectionLoading(true);
+            setDetectionResult(null);
+            setError("");
+            setActionMessage("");
+
+            const formData = new FormData();
+
+            formData.append("original_file", originalFile);
+            formData.append("suspected_file", suspectedFile);
+
+            const response = await fetch(
+                `${BACKEND_URL}/api/ai/detect-leak`,
+                {
+                    method: "POST",
+                    body: formData
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.detail ||
+                    data.error ||
+                    data.message ||
+                    "Leak detection failed."
+                );
+            }
+
+            setDetectionResult(data);
+            setActionMessage("PDF analysis completed successfully.");
+        } catch (error) {
+            console.error("Leak detection error:", error);
+            setError(error.message || "Unable to analyze PDF files.");
+        } finally {
+            setDetectionLoading(false);
+        }
+    };
 
     if (screen === "login") {
-
-        return (
-            <Login
-                onMfaRequired={
-                    handleMfaRequired
-                }
-            />
-        );
+        return <Login onMfaRequired={handleMfaRequired} />;
     }
 
-// ==========================================
-// MFA SCREEN
-// ==========================================
-
     if (screen === "mfa") {
-
         return (
             <MfaVerify
                 email={email}
-                onLoginSuccess={
-                    handleLoginSuccess
-                }
+                onLoginSuccess={handleLoginSuccess}
             />
         );
     }
 
-// ==========================================
-// USER DATA
-// ==========================================
+    const userData = JSON.parse(
+        localStorage.getItem("examguard_user") || "{}"
+    );
 
-    const userData =
-        JSON.parse(
-            localStorage.getItem(
-                "examguard_user"
-            ) || "{}"
+    const role = userData.role || "USER";
+    const totalPapers = papers.length;
+
+    const activeExams = Array.isArray(
+        securityDashboard?.activeExams
+    )
+        ? securityDashboard.activeExams.length
+        : (
+            typeof securityDashboard?.activeExams === "number"
+                ? securityDashboard.activeExams
+                : 0
         );
 
-    const role =
-        userData.role || "";
+    const alertCount = threats.length;
 
-// ==========================================
-// DASHBOARD
-// ==========================================
+    const countStatus = (status) =>
+        papers.filter(
+            p => String(p.status || "").toUpperCase() === status
+        ).length;
+
+    const potentialLeaks = threats.filter(
+        t => /LEAK|PAPER|CONTENT/i.test(
+            `${t.eventType || ""} ${t.description || ""}`
+        )
+    ).length;
+
+    const draftCount = countStatus("DRAFT");
+    const pendingCount = countStatus("PENDING_APPROVAL");
+    const approvedCount = countStatus("APPROVED");
+    const releasedCount = countStatus("RELEASED");
+
+    const statusTotal = Math.max(
+        1,
+        draftCount + pendingCount + approvedCount + releasedCount
+    );
+
+    const draftEnd = draftCount / statusTotal * 100;
+    const pendingEnd =
+        draftEnd + pendingCount / statusTotal * 100;
+    const approvedEnd =
+        pendingEnd + approvedCount / statusTotal * 100;
+
+    const nav = [
+        ["Dashboard", "▦"],
+        ["Paper Management", "▤"],
+        ["Exams", "▣"],
+        ["Online Exam", "▱"],
+        ["Offline Exam", "▧"],
+        ["Leak Detection", "⌕"],
+        ["Investigation", "⌘"],
+        ["Audit Logs", "◷"],
+        ["Reports", "▥"],
+        ["Settings", "⚙"]
+    ];
+
+    const showPaperPage = activePage === "Paper Management";
+
+    const showThreatPage = [
+        "Investigation",
+        "Audit Logs",
+        "Reports"
+    ].includes(activePage);
+
+    const showOnlineExamPage = [
+        "Exams",
+        "Online Exam"
+    ].includes(activePage);
 
     return (
+        <div className={`eg-app ${darkMode ? "eg-dark" : ""}`}>
 
-        <div
-            style={{
-                minHeight: "100vh",
-                background: "#f4f7fb",
-                fontFamily:
-                    "Arial, sans-serif",
-                padding: "30px"
-            }}
-        >
-
-            <div
-                style={{
-                    maxWidth: "1100px",
-                    margin: "0 auto"
-                }}
-            >
-
-                {/* ==========================================
-                    HEADER
-                ========================================== */}
-
-                <div
-                    style={{
-                        background: "#111827",
-                        color: "white",
-                        padding: "25px",
-                        borderRadius: "12px",
-                        marginBottom: "25px",
-                        display: "flex",
-                        justifyContent:
-                            "space-between",
-                        alignItems: "center"
-                    }}
-                >
-
+            <aside className="eg-sidebar">
+                <div className="eg-brand">
+                    <div className="eg-brand-logo">⬡</div>
                     <div>
+                        <strong>ExamGuard-<span>X</span></strong>
+                        <small>
+                            Secure Exams · Detect Leaks · Ensure Fairness
+                        </small>
+                    </div>
+                </div>
 
-                        <h1
-                            style={{
-                                margin: 0
+                <nav className="eg-nav">
+                    {nav.map(([label, icon]) => (
+                        <button
+                            key={label}
+                            className={`eg-nav-item ${
+                                activePage === label ? "active" : ""
+                            }`}
+                            onClick={() => {
+                                setActivePage(label);
+                                setError("");
+                                setActionMessage("");
                             }}
                         >
-                            ExamGuard-X
-                        </h1>
+                            <span>{icon}</span>
+                            {label}
+                        </button>
+                    ))}
+                </nav>
 
-                        <p
-                            style={{
-                                marginBottom: 0
-                            }}
+                <div className="eg-sidebar-bottom">
+                    <div className="eg-secure">
+                        <span>✓</span>
+                        <div>
+                            <b>System Status</b>
+                            <small>{backendStatus}</small>
+                        </div>
+                    </div>
+
+                    <small className="eg-version">
+                        Version 1.0.0
+                    </small>
+                </div>
+            </aside>
+
+            <main className="eg-main">
+
+                <header className="eg-topbar">
+                    <label className="eg-search">
+                        <span>⌕</span>
+                        <input placeholder="Search papers, exams, or users..." />
+                    </label>
+
+                    <div className="eg-top-actions">
+                        <button
+                            className="eg-top-icon"
+                            title="Security alerts"
+                            onClick={() => setActivePage("Investigation")}
                         >
-                            Secure Examination Paper
-                            Management System
-                        </p>
+                            ♧<i>{alertCount}</i>
+                        </button>
 
+                        <button
+                            className="eg-top-icon"
+                            title="Toggle dark mode"
+                            onClick={() => setDarkMode(v => !v)}
+                        >
+                            {darkMode ? "☀" : "☾"}
+                        </button>
+
+                        <div className="eg-profile">
+                            <div className="eg-avatar">
+                                {String(userData.name || "GT")
+                                    .slice(0, 2)
+                                    .toUpperCase()}
+                            </div>
+
+                            <div>
+                                <b>{userData.name || "ExamGuard User"}</b>
+                                <small>{role.replaceAll("_", " ")}</small>
+                            </div>
+                        </div>
+
+                        <button
+                            className="eg-logout"
+                            onClick={handleLogout}
+                        >
+                            Logout
+                        </button>
+                    </div>
+                </header>
+
+                <div className="eg-content">
+
+                    <div className="eg-welcome-row">
+                        <div>
+                            <h1>
+                                {activePage === "Dashboard"
+                                    ? `Welcome back, ${userData.name || "User"}!`
+                                    : activePage}
+                            </h1>
+
+                            <p>
+                                {activePage === "Dashboard"
+                                    ? "Here's what's happening with your examination security system today."
+                                    : "Manage and monitor your examination security workflows."}
+                            </p>
+                        </div>
+
+                        <div className="eg-date">
+                            ▦ &nbsp;
+                            {new Date().toLocaleDateString("en-IN", {
+                                weekday: "short",
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric"
+                            })}
+                        </div>
                     </div>
 
-                    <button
-                        onClick={
-                            handleLogout
-                        }
-                        style={{
-                            padding:
-                                "10px 18px",
-                            background:
-                                "#dc2626",
-                            color: "white",
-                            border: "none",
-                            borderRadius:
-                                "7px",
-                            cursor:
-                                "pointer"
-                        }}
-                    >
-                        Logout
-                    </button>
+                    {actionMessage && (
+                        <div className="eg-message success">
+                            {actionMessage}
+                        </div>
+                    )}
 
-                </div>
+                    {error && (
+                        <div className="eg-message error">
+                            {error}
+                        </div>
+                    )}
 
-                {/* ==========================================
-                    USER
-                ========================================== */}
+                    {/* DASHBOARD */}
 
-                <div
-                    style={{
-                        background: "white",
-                        padding: "20px",
-                        borderRadius: "12px",
-                        marginBottom: "25px",
-                        boxShadow:
-                            "0 2px 8px rgba(0,0,0,0.08)"
-                    }}
-                >
+                    {activePage === "Dashboard" && (
+                        <>
+                            <section className="eg-stat-grid">
+                                <Stat
+                                    icon="▤"
+                                    label="Total Papers Protected"
+                                    value={totalPapers}
+                                    tone="blue"
+                                    foot="From question paper API"
+                                />
 
-                    <h2>
-                        Welcome,{" "}
-                        {userData.name ||
-                            "User"}
-                    </h2>
+                                <Stat
+                                    icon="✓"
+                                    label="Active Exams"
+                                    value={activeExams}
+                                    tone="green"
+                                    foot="Available exam dashboard data"
+                                />
 
-                    <p>
-                        <strong>
-                            Email:
-                        </strong>{" "}
-                        {userData.email}
-                    </p>
+                                <Stat
+                                    icon="⚠"
+                                    label="Security Alerts"
+                                    value={alertCount}
+                                    tone="red"
+                                    foot="Threat records returned by API"
+                                />
 
-                    <p>
-                        <strong>
-                            Role:
-                        </strong>{" "}
-                        {role}
-                    </p>
+                                <Stat
+                                    icon="♧"
+                                    label="Potential Leaks"
+                                    value={potentialLeaks}
+                                    tone="orange"
+                                    foot="Matching threat descriptions"
+                                />
 
-                    <p>
-                        <strong>
-                            MFA:
-                        </strong>{" "}
-                        Verified
-                    </p>
+                                <Stat
+                                    icon="♙"
+                                    label="Suspicious Activities"
+                                    value={alertCount}
+                                    tone="purple"
+                                    foot="Threat records returned by API"
+                                />
+                            </section>
 
-                </div>
+                            <section className="eg-dashboard-grid">
 
-                {/* ==========================================
-                    BACKEND
-                ========================================== */}
+                                <div className="eg-panel eg-activity">
+                                    <PanelTitle
+                                        title="Paper Activity Overview"
+                                        subtitle="Current question paper workflow status"
+                                    />
 
-                <div
-                    style={{
-                        background: "white",
-                        padding: "20px",
-                        borderRadius: "12px",
-                        marginBottom: "25px",
-                        boxShadow:
-                            "0 2px 8px rgba(0,0,0,0.08)"
-                    }}
-                >
+                                    <div className="eg-legend">
+                                        <span>● Draft</span>
+                                        <span>● Pending</span>
+                                        <span>● Approved</span>
+                                        <span>● Released</span>
+                                    </div>
 
-                    <h2>
-                        Backend Connection
-                    </h2>
+                                    <div className="eg-bars">
+                                        {[
+                                            ["Draft", "DRAFT", "bar-blue"],
+                                            ["Pending approval", "PENDING_APPROVAL", "bar-green"],
+                                            ["Approved", "APPROVED", "bar-orange"],
+                                            ["Released", "RELEASED", "bar-purple"]
+                                        ].map(([label, key, cls]) => {
+                                            const n = countStatus(key);
 
-                    <p>
-                        Spring Boot Status:{" "}
-                        <strong>
-                            {backendStatus}
-                        </strong>
-                    </p>
+                                            const max = Math.max(
+                                                1,
+                                                ...[
+                                                    "DRAFT",
+                                                    "PENDING_APPROVAL",
+                                                    "APPROVED",
+                                                    "RELEASED"
+                                                ].map(countStatus)
+                                            );
 
-                    <p>
-                        Backend URL:{" "}
-                        <code>
-                            {BACKEND_URL}
-                        </code>
-                    </p>
+                                            return (
+                                                <div className="eg-bar-row" key={key}>
+                                                    <span>{label}</span>
 
-                </div>
+                                                    <div className="eg-track">
+                                                        <div
+                                                            className={cls}
+                                                            style={{
+                                                                width: `${
+                                                                    n
+                                                                        ? Math.max(7, n / max * 100)
+                                                                        : 0
+                                                                }%`
+                                                            }}
+                                                        />
+                                                    </div>
 
-                {/* ==========================================
-                    CREATE PAPER
-                ========================================== */}
+                                                    <b>{n}</b>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
 
-                {(role === "ADMIN" ||
-                    role === "EXAMINER") && (
+                                <div className="eg-panel eg-status">
+                                    <PanelTitle
+                                        title="Papers by Status"
+                                        subtitle="Live database distribution"
+                                    />
 
-                    <CreatePaper
-                        onCreated={
-                            handlePaperCreated
-                        }
-                    />
-
-                )}
-
-                {/* ==========================================
-                    SUCCESS MESSAGE
-                ========================================== */}
-
-                {actionMessage && (
-
-                    <div
-                        style={{
-                            background:
-                                "#dcfce7",
-                            color:
-                                "#166534",
-                            padding:
-                                "15px",
-                            borderRadius:
-                                "8px",
-                            marginTop:
-                                "20px"
-                        }}
-                    >
-                        {actionMessage}
-                    </div>
-
-                )}
-
-                {/* ==========================================
-                    ERROR MESSAGE
-                ========================================== */}
-
-                {error && (
-
-                    <div
-                        style={{
-                            background:
-                                "#fee2e2",
-                            color:
-                                "#991b1b",
-                            padding:
-                                "15px",
-                            borderRadius:
-                                "8px",
-                            marginTop:
-                                "20px"
-                        }}
-                    >
-                        {error}
-                    </div>
-
-                )}
-
-                {/* ==========================================
-                    QUESTION PAPERS
-                ========================================== */}
-
-                <div
-                    style={{
-                        background: "white",
-                        padding: "20px",
-                        borderRadius: "12px",
-                        marginTop: "25px",
-                        marginBottom: "25px",
-                        boxShadow:
-                            "0 2px 8px rgba(0,0,0,0.08)"
-                    }}
-                >
-
-                    <h2>
-                        Question Papers
-                    </h2>
-
-                    {papers.length === 0 ? (
-
-                        <p>
-                            No question papers found.
-                        </p>
-
-                    ) : (
-
-                        papers.map(
-                            (paper) => (
-
-                                <div
-                                    key={paper.id}
-                                    style={{
-                                        border:
-                                            "1px solid #e5e7eb",
-                                        borderRadius:
-                                            "10px",
-                                        padding:
-                                            "18px",
-                                        marginBottom:
-                                            "15px"
-                                    }}
-                                >
-
-                                    <h3
+                                    <div
+                                        className="eg-donut"
                                         style={{
-                                            marginTop:
-                                                0
+                                            background: `conic-gradient(
+                                                #2879ed 0 ${draftEnd}%,
+                                                #20b77d ${draftEnd}% ${pendingEnd}%,
+                                                #f59e0b ${pendingEnd}% ${approvedEnd}%,
+                                                #8b5cf6 ${approvedEnd}% 100%
+                                            )`
                                         }}
                                     >
-                                        {paper.title}
-                                    </h3>
+                                        <div>
+                                            <b>{totalPapers}</b>
+                                            <small>Total Papers</small>
+                                        </div>
+                                    </div>
 
-                                    <p>
-                                        <strong>
-                                            Subject:
-                                        </strong>{" "}
-                                        {paper.subject}
-                                    </p>
+                                    <div className="eg-status-legend">
+                                        {[
+                                            ["Draft", "DRAFT"],
+                                            ["Pending", "PENDING_APPROVAL"],
+                                            ["Approved", "APPROVED"],
+                                            ["Released", "RELEASED"]
+                                        ].map(([label, status], i) => (
+                                            <div key={status}>
+                                                <i className={`status-color c${i}`} />
+                                                {label}
+                                                <b>{countStatus(status)}</b>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
 
-                                    <p>
-                                        <strong>
-                                            Exam:
-                                        </strong>{" "}
-                                        {paper.examName}
-                                    </p>
+                                <div className="eg-panel eg-alerts">
+                                    <PanelTitle
+                                        title="Recent Security Alerts"
+                                        subtitle="Latest events from security API"
+                                        action="View all"
+                                        onAction={() => setActivePage("Investigation")}
+                                    />
 
-                                    <p>
-                                        <strong>
-                                            Status:
-                                        </strong>{" "}
-                                        {paper.status}
-                                    </p>
-
-                                    <p>
-                                        <strong>
-                                            Paper ID:
-                                        </strong>{" "}
-                                        {paper.id}
-                                    </p>
-
-                                    <p>
-                                        <strong>
-                                            Integrity:
-                                        </strong>{" "}
-                                        {paper.contentHash
-                                            ? "Protected"
-                                            : "Not available"}
-                                    </p>
-
-                                    {/* SUBMIT */}
-
-                                    {paper.status ===
-                                        "DRAFT" &&
-                                        (role ===
-                                            "ADMIN" ||
-                                            role ===
-                                            "EXAMINER") && (
-
-                                            <button
-                                                onClick={() =>
-                                                    performPaperAction(
-                                                        paper.id,
-                                                        "submit"
-                                                    )
-                                                }
-                                                style={{
-                                                    padding:
-                                                        "10px 16px",
-                                                    background:
-                                                        "#2563eb",
-                                                    color:
-                                                        "white",
-                                                    border:
-                                                        "none",
-                                                    borderRadius:
-                                                        "7px",
-                                                    cursor:
-                                                        "pointer",
-                                                    marginRight:
-                                                        "10px"
-                                                }}
+                                    {threats.length ? (
+                                        threats.slice(0, 5).map((t, i) => (
+                                            <div
+                                                className="eg-alert-row"
+                                                key={t.id || i}
                                             >
-                                                Submit for Approval
-                                            </button>
+                                                <span>⚠</span>
 
-                                        )}
+                                                <div>
+                                                    <b>{t.eventType || "Security event"}</b>
 
-                                    {/* APPROVE */}
+                                                    <small>
+                                                        {t.description ||
+                                                            t.username ||
+                                                            "Threat record returned by API"}
+                                                    </small>
 
-                                    {paper.status ===
-                                        "PENDING_APPROVAL" &&
-                                        (role ===
-                                            "ADMIN" ||
-                                            role ===
-                                            "EXAM_OFFICER") && (
+                                                    <em>
+                                                        {t.severity || "Severity not supplied"}
+                                                    </em>
+                                                </div>
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <Empty text="No security threat records are currently available." />
+                                    )}
+                                </div>
 
-                                            <button
-                                                onClick={() =>
-                                                    performPaperAction(
-                                                        paper.id,
-                                                        "approve"
-                                                    )
-                                                }
-                                                style={{
-                                                    padding:
-                                                        "10px 16px",
-                                                    background:
-                                                        "#16a34a",
-                                                    color:
-                                                        "white",
-                                                    border:
-                                                        "none",
-                                                    borderRadius:
-                                                        "7px",
-                                                    cursor:
-                                                        "pointer",
-                                                    marginRight:
-                                                        "10px"
-                                                }}
-                                            >
-                                                Approve Paper
-                                            </button>
+                                <div className="eg-panel eg-recent-papers">
+                                    <PanelTitle
+                                        title="Recent Papers"
+                                        subtitle="Question paper repository"
+                                        action="View all"
+                                        onAction={() => setActivePage("Paper Management")}
+                                    />
 
-                                        )}
+                                    <PaperTable
+                                        papers={papers.slice(0, 5)}
+                                        onView={viewSecureContent}
+                                        onAction={performPaperAction}
+                                        role={role}
+                                        loading={loadingContent}
+                                    />
+                                </div>
 
-                                    {/* RELEASE */}
+                                <div className="eg-panel eg-exams">
+                                    <PanelTitle
+                                        title="Exam Sessions"
+                                        subtitle="Online and offline examination sessions"
+                                        action="Open exams"
+                                        onAction={() => setActivePage("Online Exam")}
+                                    />
 
-                                    {paper.status ===
-                                        "APPROVED" &&
-                                        (role ===
-                                            "ADMIN" ||
-                                            role ===
-                                            "EXAM_OFFICER") && (
+                                    <Empty text="Open the Online Exam module to view and manage examination sessions." />
+                                </div>
+                            </section>
 
-                                            <button
-                                                onClick={() =>
-                                                    performPaperAction(
-                                                        paper.id,
-                                                        "release"
-                                                    )
-                                                }
-                                                style={{
-                                                    padding:
-                                                        "10px 16px",
-                                                    background:
-                                                        "#7c3aed",
-                                                    color:
-                                                        "white",
-                                                    border:
-                                                        "none",
-                                                    borderRadius:
-                                                        "7px",
-                                                    cursor:
-                                                        "pointer",
-                                                    marginRight:
-                                                        "10px"
-                                                }}
-                                            >
-                                                Release Paper
-                                            </button>
+                            <section className="eg-bottom-grid">
 
-                                        )}
+                                <div className="eg-panel">
+                                    <PanelTitle
+                                        title="Quick Actions"
+                                        subtitle="Common examination workflows"
+                                    />
 
-                                    {/* SECURE CONTENT */}
-
-                                    {(paper.status ===
-                                        "RELEASED" ||
-                                        role ===
-                                        "ADMIN") && (
-
+                                    <div className="eg-quick">
                                         <button
-                                            onClick={() =>
-                                                viewSecureContent(
-                                                    paper.id
-                                                )
-                                            }
-                                            disabled={
-                                                loadingContent
-                                            }
-                                            style={{
-                                                padding:
-                                                    "10px 16px",
-                                                background:
-                                                    "#111827",
-                                                color:
-                                                    "white",
-                                                border:
-                                                    "none",
-                                                borderRadius:
-                                                    "7px",
-                                                cursor:
-                                                    "pointer",
-                                                marginTop:
-                                                    "10px"
-                                            }}
+                                            className="q-blue"
+                                            onClick={() => setActivePage("Paper Management")}
                                         >
-                                            {loadingContent
-                                                ? "Loading..."
-                                                : "View Secure Content"}
+                                            ⇧
+                                            <small>Upload Question Paper</small>
                                         </button>
 
+                                        <button
+                                            className="q-green"
+                                            onClick={() => setActivePage("Exams")}
+                                        >
+                                            ▣
+                                            <small>Create New Exam</small>
+                                        </button>
+
+                                        <button
+                                            className="q-purple"
+                                            onClick={() => setActivePage("Leak Detection")}
+                                        >
+                                            ⌕
+                                            <small>Run Leak Detection</small>
+                                        </button>
+
+                                        <button
+                                            className="q-navy"
+                                            onClick={() => setActivePage("Investigation")}
+                                        >
+                                            ⌘
+                                            <small>View Investigation</small>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="eg-panel">
+                                    <PanelTitle
+                                        title="System Health"
+                                        subtitle="Live service connection overview"
+                                        action={healthLoading ? "Checking..." : "Refresh"}
+                                        onAction={checkSystemHealth}
+                                    />
+
+                                    <div className="eg-health-grid">
+                                        <Health label="Backend" status={systemHealth.backend} />
+                                        <Health label="Database" status={systemHealth.database} />
+                                        <Health label="Redis" status={systemHealth.redis} />
+                                        <Health label="Kafka" status={systemHealth.kafka} />
+                                        <Health label="AI Service" status={systemHealth.aiService} />
+                                    </div>
+
+                                    <p className="eg-health-note">
+                                        Service status is retrieved from the backend health API.
+                                    </p>
+                                </div>
+
+                            </section>
+                        </>
+                    )}
+
+                    {/* PAPER MANAGEMENT */}
+
+                    {showPaperPage && (
+                        <div className="eg-panel eg-page-panel">
+                            <PanelTitle
+                                title="Paper Management"
+                                subtitle="Create, review and securely release question papers"
+                            />
+
+                            {(role === "ADMIN" || role === "EXAMINER") && (
+                                <CreatePaper onCreated={handlePaperCreated} />
+                            )}
+
+                            <PaperTable
+                                papers={papers}
+                                onView={viewSecureContent}
+                                onAction={performPaperAction}
+                                role={role}
+                                loading={loadingContent}
+                            />
+                        </div>
+                    )}
+
+                    {/* EXAMS AND ONLINE EXAM */}
+
+                    {/* EXAMS AND ONLINE EXAM */}
+
+                    {showOnlineExamPage && (
+                        <div className="eg-panel eg-page-panel">
+                            <OnlineExam
+                                role={role}
+                                backendUrl={BACKEND_URL}
+                            />
+                        </div>
+                    )}
+
+                    {/* OFFLINE EXAM */}
+
+                    {activePage === "Offline Exam" && (
+                        <div className="eg-panel eg-page-panel">
+                            <OfflineExam />
+                        </div>
+                    )}
+
+
+                    {/* AI LEAK DETECTION */}
+
+                    {activePage === "Leak Detection" && (
+                        <div className="eg-panel eg-page-panel">
+
+                            <PanelTitle
+                                title="AI-Powered Leak Detection"
+                                subtitle="Compare original and suspected question papers using text similarity analysis."
+                            />
+
+                            <div style={{
+                                display: "grid",
+                                gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                                gap: "20px",
+                                marginTop: "25px"
+                            }}>
+
+                                <div style={{
+                                    padding: "22px",
+                                    border: "1px solid var(--border-color, #ddd)",
+                                    borderRadius: "12px"
+                                }}>
+                                    <h3>Original Question Paper</h3>
+                                    <p>Select the authentic question paper PDF.</p>
+
+                                    <input
+                                        type="file"
+                                        accept=".pdf,application/pdf"
+                                        onChange={(e) => {
+                                            setOriginalFile(e.target.files?.[0] || null);
+                                            setDetectionResult(null);
+                                            setError("");
+                                        }}
+                                    />
+
+                                    {originalFile && (
+                                        <p style={{ marginTop: "12px" }}>
+                                            Selected: {originalFile.name}
+                                        </p>
                                     )}
-
-                                    {/* RELEASED */}
-
-                                    {paper.status ===
-                                        "RELEASED" && (
-
-                                            <div
-                                                style={{
-                                                    marginTop:
-                                                        "12px",
-                                                    padding:
-                                                        "10px",
-                                                    background:
-                                                        "#dcfce7",
-                                                    color:
-                                                        "#166534",
-                                                    borderRadius:
-                                                        "7px",
-                                                    fontWeight:
-                                                        "bold"
-                                                }}
-                                            >
-                                                ✓ Paper Released
-                                            </div>
-
-                                        )}
-
                                 </div>
 
-                            )
-                        )
+                                <div style={{
+                                    padding: "22px",
+                                    border: "1px solid var(--border-color, #ddd)",
+                                    borderRadius: "12px"
+                                }}>
+                                    <h3>Suspected Question Paper</h3>
+                                    <p>Select the suspected leaked question paper PDF.</p>
 
+                                    <input
+                                        type="file"
+                                        accept=".pdf,application/pdf"
+                                        onChange={(e) => {
+                                            setSuspectedFile(e.target.files?.[0] || null);
+                                            setDetectionResult(null);
+                                            setError("");
+                                        }}
+                                    />
+
+                                    {suspectedFile && (
+                                        <p style={{ marginTop: "12px" }}>
+                                            Selected: {suspectedFile.name}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+
+                            <button
+                                onClick={detectPaperLeak}
+                                disabled={detectionLoading}
+                                style={{
+                                    marginTop: "25px",
+                                    padding: "13px 24px",
+                                    border: "none",
+                                    borderRadius: "8px",
+                                    background: detectionLoading ? "#64748b" : "#2879ed",
+                                    color: "white",
+                                    cursor: detectionLoading ? "wait" : "pointer",
+                                    fontWeight: "600"
+                                }}
+                            >
+                                {detectionLoading ? "Analyzing PDFs..." : "Analyze for Leak"}
+                            </button>
+
+                            {detectionLoading && (
+                                <p style={{ marginTop: "15px" }}>
+                                    AI service is extracting and comparing PDF text. Please wait.
+                                </p>
+                            )}
+
+                            {detectionResult && (
+                                <div style={{
+                                    marginTop: "30px",
+                                    padding: "24px",
+                                    borderRadius: "12px",
+                                    border: "1px solid #888"
+                                }}>
+                                    <h2>Leak Detection Results</h2>
+
+                                    <div style={{
+                                        display: "grid",
+                                        gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                                        gap: "15px",
+                                        marginTop: "20px"
+                                    }}>
+                                        <div>
+                                            <small>Similarity Percentage</small>
+                                            <h2>{detectionResult.similarityPercentage}%</h2>
+                                        </div>
+
+                                        <div>
+                                            <small>Risk Level</small>
+                                            <h2 style={{
+                                                color:
+                                                    detectionResult.riskLevel === "HIGH"
+                                                        ? "#dc2626"
+                                                        : detectionResult.riskLevel === "MEDIUM"
+                                                            ? "#d97706"
+                                                            : "#16a34a"
+                                            }}>
+                                                {detectionResult.riskLevel}
+                                            </h2>
+                                        </div>
+
+                                        <div>
+                                            <small>Potential Leak</small>
+                                            <h2>
+                                                {detectionResult.potentialLeakDetected
+                                                    ? "Detected"
+                                                    : "Not Detected"}
+                                            </h2>
+                                        </div>
+                                    </div>
+
+                                    <hr style={{ margin: "20px 0" }} />
+
+                                    <p>
+                                        <b>Detection Method:</b>{" "}
+                                        {detectionResult.detectionType}
+                                    </p>
+
+                                    <p>
+                                        <b>Original PDF Pages:</b>{" "}
+                                        {detectionResult.originalPages}
+                                    </p>
+
+                                    <p>
+                                        <b>Suspected PDF Pages:</b>{" "}
+                                        {detectionResult.suspectedPages}
+                                    </p>
+
+                                    <p>
+                                        <b>Message:</b> {detectionResult.message}
+                                    </p>
+
+                                    <p style={{
+                                        marginTop: "18px",
+                                        fontSize: "13px",
+                                        opacity: 0.8
+                                    }}>
+                                        Note: Similarity indicates textual resemblance,
+                                        not definitive proof of question paper leakage.
+                                        Results require human investigation.
+                                    </p>
+
+                                    <button
+                                        onClick={() => {
+                                            setOriginalFile(null);
+                                            setSuspectedFile(null);
+                                            setDetectionResult(null);
+                                            setError("");
+                                            setActionMessage("");
+                                        }}
+                                        style={{
+                                            marginTop: "15px",
+                                            padding: "10px 18px",
+                                            border: "1px solid #888",
+                                            borderRadius: "7px",
+                                            background: "transparent",
+                                            cursor: "pointer"
+                                        }}
+                                    >
+                                        Clear Results
+                                    </button>
+                                </div>
+                            )}
+                        </div>
                     )}
 
-                </div>
+                    {/* INVESTIGATION / AUDIT / REPORTS */}
 
-                {/* ==========================================
-                    SECURE CONTENT
-                ========================================== */}
+                    {showThreatPage && (
+                        <div className="eg-panel eg-page-panel">
+                            <PanelTitle
+                                title={activePage}
+                                subtitle="Security events currently returned by the backend"
+                            />
 
-                {selectedPaper && (
+                            {threats.length ? (
+                                <div className="eg-table-wrap">
+                                    <table className="eg-table">
+                                        <thead>
+                                        <tr>
+                                            <th>Event</th>
+                                            <th>User</th>
+                                            <th>Severity</th>
+                                            <th>Risk score</th>
+                                            <th>Detected at</th>
+                                        </tr>
+                                        </thead>
 
-                    <div
-                        style={{
-                            background: "#fff",
-                            padding: "25px",
-                            borderRadius:
-                                "12px",
-                            marginBottom:
-                                "25px",
-                            border:
-                                "2px solid #111827",
-                            boxShadow:
-                                "0 2px 10px rgba(0,0,0,0.1)"
-                        }}
-                    >
-
-                        <h2>
-                            🔐 Secure Question Paper
-                        </h2>
-
-                        <p>
-                            <strong>
-                                Paper ID:
-                            </strong>{" "}
-                            {selectedPaper.id}
-                        </p>
-
-                        <p>
-                            <strong>
-                                Title:
-                            </strong>{" "}
-                            {selectedPaper.title}
-                        </p>
-
-                        <p>
-                            <strong>
-                                Subject:
-                            </strong>{" "}
-                            {selectedPaper.subject}
-                        </p>
-
-                        <p>
-                            <strong>
-                                Exam:
-                            </strong>{" "}
-                            {selectedPaper.examName}
-                        </p>
-
-                        <hr />
-
-                        <h3>
-                            Decrypted Content
-                        </h3>
-
-                        <div
-                            style={{
-                                background:
-                                    "#f9fafb",
-                                padding:
-                                    "20px",
-                                borderRadius:
-                                    "8px",
-                                whiteSpace:
-                                    "pre-wrap",
-                                lineHeight:
-                                    "1.7",
-                                border:
-                                    "1px solid #e5e7eb"
-                            }}
-                        >
-                            {selectedPaper.content}
+                                        <tbody>
+                                        {threats.map((t, i) => (
+                                            <tr key={t.id || i}>
+                                                <td>{t.eventType || "Security event"}</td>
+                                                <td>{t.username || "—"}</td>
+                                                <td>{t.severity || "—"}</td>
+                                                <td>{t.riskScore ?? "—"}</td>
+                                                <td>
+                                                    {t.detectedAt
+                                                        ? new Date(t.detectedAt).toLocaleString()
+                                                        : "—"}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            ) : (
+                                <Empty text="No threat records are available from the API." />
+                            )}
                         </div>
+                    )}
 
-                    </div>
+                    {/* OTHER MODULE PLACEHOLDERS */}
 
-                )}
+                    {!showPaperPage &&
+                        !showThreatPage &&
+                        !showOnlineExamPage &&
+                        activePage !== "Offline Exam" &&
+                        activePage !== "Leak Detection" &&
+                        activePage !== "Dashboard" && (
+                            <div className="eg-panel eg-page-panel">
+                                <PanelTitle
+                                    title={activePage}
+                                    subtitle="ExamGuard-X module"
+                                />
 
-                {/* ==========================================
-                    SECURITY DASHBOARD
-                ========================================== */}
+                                <Empty text="This module's dedicated workflow has not been connected yet. We will implement it in the next development steps." />
+                            </div>
+                        )}
 
-                <div
-                    style={{
-                        background: "white",
-                        padding: "20px",
-                        borderRadius: "12px",
-                        marginBottom: "25px",
-                        boxShadow:
-                            "0 2px 8px rgba(0,0,0,0.08)"
-                    }}
-                >
+                    {/* SECURE PAPER CONTENT MODAL */}
 
-                    <h2>
-                        Security Dashboard
-                    </h2>
-
-                    <div
-                        style={{
-                            display: "grid",
-                            gridTemplateColumns:
-                                "repeat(auto-fit, minmax(170px, 1fr))",
-                            gap: "15px",
-                            marginTop: "20px"
-                        }}
-                    >
-
-                        {/* TOTAL */}
-
+                    {selectedPaper && (
                         <div
-                            style={{
-                                padding: "20px",
-                                borderRadius: "10px",
-                                background: "#eff6ff",
-                                border:
-                                    "1px solid #bfdbfe"
-                            }}
+                            className="eg-modal-backdrop"
+                            onClick={() => setSelectedPaper(null)}
                         >
-
-                            <p>
-                                Total Threats
-                            </p>
-
-                            <h2>
-                                {securityDashboard
-                                        ?.totalThreats ??
-                                    0}
-                            </h2>
-
-                        </div>
-
-                        {/* CRITICAL */}
-
-                        <div
-                            style={{
-                                padding: "20px",
-                                borderRadius: "10px",
-                                background: "#fef2f2",
-                                border:
-                                    "1px solid #fecaca"
-                            }}
-                        >
-
-                            <p>
-                                Critical
-                            </p>
-
-                            <h2>
-                                {securityDashboard
-                                        ?.criticalThreats ??
-                                    0}
-                            </h2>
-
-                        </div>
-
-                        {/* HIGH */}
-
-                        <div
-                            style={{
-                                padding: "20px",
-                                borderRadius: "10px",
-                                background: "#fff7ed",
-                                border:
-                                    "1px solid #fed7aa"
-                            }}
-                        >
-
-                            <p>
-                                High
-                            </p>
-
-                            <h2>
-                                {securityDashboard
-                                        ?.highThreats ??
-                                    0}
-                            </h2>
-
-                        </div>
-
-                        {/* MEDIUM */}
-
-                        <div
-                            style={{
-                                padding: "20px",
-                                borderRadius: "10px",
-                                background: "#fefce8",
-                                border:
-                                    "1px solid #fde68a"
-                            }}
-                        >
-
-                            <p>
-                                Medium
-                            </p>
-
-                            <h2>
-                                {securityDashboard
-                                        ?.mediumThreats ??
-                                    0}
-                            </h2>
-
-                        </div>
-
-                        {/* LOW */}
-
-                        <div
-                            style={{
-                                padding: "20px",
-                                borderRadius: "10px",
-                                background: "#f0fdf4",
-                                border:
-                                    "1px solid #bbf7d0"
-                            }}
-                        >
-
-                            <p>
-                                Low
-                            </p>
-
-                            <h2>
-                                {securityDashboard
-                                        ?.lowThreats ??
-                                    0}
-                            </h2>
-
-                        </div>
-
-                        {/* AVERAGE RISK SCORE */}
-
-                        <div
-                            style={{
-                                padding: "20px",
-                                borderRadius: "10px",
-                                background: "#f5f3ff",
-                                border:
-                                    "1px solid #ddd6fe"
-                            }}
-                        >
-
-                            <p>
-                                Average Risk Score
-                            </p>
-
-                            <h2>
-                                {securityDashboard
-                                        ?.averageRiskScore
-                                        ?.toFixed(1) ??
-                                    "0.0"}
-                            </h2>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-                {/* ==========================================
-                    SECURITY THREATS
-                ========================================== */}
-
-                <div
-                    style={{
-                        background: "white",
-                        padding: "20px",
-                        borderRadius: "12px",
-                        boxShadow:
-                            "0 2px 8px rgba(0,0,0,0.08)"
-                    }}
-                >
-
-                    <h2>
-                        Security Threats
-                    </h2>
-
-                    {threats.length === 0 ? (
-
-                        <p>
-                            No security threats found.
-                        </p>
-
-                    ) : (
-
-                        threats.map(
-                            (threat, index) => (
-
-                                <div
-                                    key={
-                                        threat.id ||
-                                        index
-                                    }
-                                    style={{
-                                        border:
-                                            "1px solid #fecaca",
-                                        background:
-                                            "#fff7f7",
-                                        borderRadius:
-                                            "10px",
-                                        padding:
-                                            "15px",
-                                        marginBottom:
-                                            "10px"
-                                    }}
+                            <div
+                                className="eg-modal"
+                                onClick={e => e.stopPropagation()}
+                            >
+                                <button
+                                    className="eg-modal-close"
+                                    onClick={() => setSelectedPaper(null)}
                                 >
+                                    ×
+                                </button>
 
-                                    <p>
-                                        <strong>
-                                            Threat:
-                                        </strong>{" "}
-                                        {threat.message ||
-                                            threat.eventType ||
-                                            "Security threat detected"}
-                                    </p>
+                                <h2>Secure Question Paper Content</h2>
 
-                                    <p>
-                                        <strong>
-                                            User:
-                                        </strong>{" "}
-                                        {threat.identifier ||
-                                            threat.username ||
-                                            "Unknown"}
-                                    </p>
-
-                                    <p>
-                                        <strong>
-                                            Failed Attempts:
-                                        </strong>{" "}
-                                        {threat.failedAttempts ??
-                                            0}
-                                    </p>
-
-                                    <p>
-                                        <strong>
-                                            Severity:
-                                        </strong>{" "}
-                                        {threat.severity ||
-                                            "UNKNOWN"}
-                                    </p>
-
-                                    <p>
-                                        <strong>
-                                            Risk Score:
-                                        </strong>{" "}
-                                        {threat.riskScore ??
-                                            0}
-                                    </p>
-
-                                </div>
-
-                            )
-                        )
-
+                                <pre>
+                                    {typeof selectedPaper === "string"
+                                        ? selectedPaper
+                                        : JSON.stringify(selectedPaper, null, 2)}
+                                </pre>
+                            </div>
+                        </div>
                     )}
 
+                    <footer className="eg-footer">
+                        ExamGuard-X
+                        <span> | </span>
+                        Protecting the Integrity of Examinations
+                    </footer>
                 </div>
+            </main>
+        </div>
+    );
+}
 
+// REUSABLE COMPONENTS
+
+function Stat({ icon, label, value, tone, foot }) {
+    return (
+        <div className={`eg-stat ${tone}`}>
+            <div className="eg-stat-icon">{icon}</div>
+
+            <div>
+                <small>{label}</small>
+                <strong>{value}</strong>
+                <em>{foot}</em>
+            </div>
+        </div>
+    );
+}
+
+function PanelTitle({ title, subtitle, action, onAction }) {
+    return (
+        <div className="eg-panel-title">
+            <div>
+                <h2>{title}</h2>
+                {subtitle && <p>{subtitle}</p>}
             </div>
 
+            {action && (
+                <button
+                    onClick={onAction}
+                    disabled={action === "Checking..."}
+                >
+                    {action} →
+                </button>
+            )}
+        </div>
+    );
+}
+
+function Empty({ text }) {
+    return <div className="eg-empty">{text}</div>;
+}
+
+function Health({ label, status = "UNKNOWN" }) {
+    const currentStatus = String(status).toUpperCase();
+
+    const isUp = currentStatus === "UP";
+    const isDown = currentStatus === "DOWN";
+
+    return (
+        <div className="eg-health">
+            <span className={isUp ? "ok" : "unknown"}>
+                {isUp ? "✓" : isDown ? "✕" : "·"}
+            </span>
+
+            <b>{label}</b>
+
+            <small>
+                {isUp
+                    ? "Connected"
+                    : isDown
+                        ? "Disconnected"
+                        : "Not verified"}
+            </small>
+        </div>
+    );
+}
+
+function PaperTable({
+                        papers,
+                        onView,
+                        onAction,
+                        role,
+                        loading
+                    }) {
+    if (!papers.length) {
+        return (
+            <Empty text="No question papers found. Create your first paper to get started." />
+        );
+    }
+
+    return (
+        <div className="eg-table-wrap">
+            <table className="eg-table">
+                <thead>
+                <tr>
+                    <th>Paper</th>
+                    <th>Subject</th>
+                    <th>Exam</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+
+                <tbody>
+                {papers.map(p => (
+                    <tr key={p.id}>
+                        <td>
+                            <b>{p.title || `Paper #${p.id}`}</b>
+                            <small>ID: {p.id}</small>
+                        </td>
+
+                        <td>{p.subject || "—"}</td>
+                        <td>{p.examName || "—"}</td>
+
+                        <td>
+                                <span className="eg-pill">
+                                    {p.status || "UNKNOWN"}
+                                </span>
+                        </td>
+
+                        <td>
+                            <div className="eg-actions">
+                                <button
+                                    disabled={loading}
+                                    onClick={() => onView(p.id)}
+                                >
+                                    View
+                                </button>
+
+                                {p.status === "DRAFT" &&
+                                    ["ADMIN", "EXAMINER"].includes(role) && (
+                                        <button
+                                            onClick={() => onAction(p.id, "submit")}
+                                        >
+                                            Submit
+                                        </button>
+                                    )}
+
+                                {p.status === "PENDING_APPROVAL" &&
+                                    ["ADMIN", "EXAM_OFFICER"].includes(role) && (
+                                        <button
+                                            onClick={() => onAction(p.id, "approve")}
+                                        >
+                                            Approve
+                                        </button>
+                                    )}
+
+                                {p.status === "APPROVED" &&
+                                    ["ADMIN", "EXAM_OFFICER"].includes(role) && (
+                                        <button
+                                            onClick={() => onAction(p.id, "release")}
+                                        >
+                                            Release
+                                        </button>
+                                    )}
+                            </div>
+                        </td>
+                    </tr>
+                ))}
+                </tbody>
+            </table>
         </div>
     );
 }

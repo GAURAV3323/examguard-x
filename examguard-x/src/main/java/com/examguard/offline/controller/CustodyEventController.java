@@ -6,8 +6,10 @@ import com.examguard.offline.service.CustodyEventService;
 import com.examguard.offline.service.CustodyIntegrityMigrationService;
 
 import jakarta.validation.Valid;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -15,6 +17,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/custody")
+@PreAuthorize("hasAnyRole('ADMIN', 'EXAM_OFFICER')")
 public class CustodyEventController {
 
     private final CustodyEventService custodyEventService;
@@ -28,26 +31,26 @@ public class CustodyEventController {
         this.migrationService = migrationService;
     }
 
-    // Create a custody event with request validation
+    // Create custody event
     @PostMapping
     public ResponseEntity<CustodyEvent> createEvent(
             @Valid @RequestBody CustodyEvent event) {
 
-        CustodyEvent savedEvent =
+        CustodyEvent created =
                 custodyEventService.createEvent(event);
 
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(savedEvent);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     // Get all custody events
     @GetMapping
     public ResponseEntity<List<CustodyEvent>> getAllEvents() {
+
         return ResponseEntity.ok(
                 custodyEventService.getAllEvents());
     }
 
-    // Get a custody event by ID
+    // Get custody event by ID
     @GetMapping("/{id}")
     public ResponseEntity<CustodyEvent> getById(
             @PathVariable Long id) {
@@ -56,7 +59,7 @@ public class CustodyEventController {
                 custodyEventService.getById(id));
     }
 
-    // Get custody history for a watermark record
+    // Get custody history by watermark record ID
     @GetMapping("/watermark/{watermarkRecordId}")
     public ResponseEntity<List<CustodyEvent>> getByWatermark(
             @PathVariable Long watermarkRecordId) {
@@ -66,7 +69,7 @@ public class CustodyEventController {
                         watermarkRecordId));
     }
 
-    // Get custody events by type
+    // Get events by event type
     @GetMapping("/type/{eventType}")
     public ResponseEntity<List<CustodyEvent>> getByType(
             @PathVariable String eventType) {
@@ -75,27 +78,27 @@ public class CustodyEventController {
                 custodyEventService.getEventsByType(eventType));
     }
 
-    // Verify the SHA-256 custody hash chain
+    // Verify custody hash-chain integrity
     @GetMapping("/verify/{watermarkRecordId}")
-    public ResponseEntity<Map<String, Object>> verifyHistory(
+    public ResponseEntity<Map<String, Object>> verifyIntegrity(
             @PathVariable Long watermarkRecordId) {
 
         boolean valid =
                 custodyEventService.verifyWatermarkHistory(
                         watermarkRecordId);
 
-        Map<String, Object> result = Map.of(
+        Map<String, Object> response = Map.of(
                 "watermarkRecordId", watermarkRecordId,
                 "integrityVerified", valid,
                 "message", valid
                         ? "Custody history integrity verified"
-                        : "Custody history is empty or integrity verification failed"
+                        : "Custody history integrity verification failed"
         );
 
-        return ResponseEntity.ok(result);
+        return ResponseEntity.ok(response);
     }
 
-    // Get a detailed custody integrity report
+    // Detailed custody integrity report
     @GetMapping("/report/{watermarkRecordId}")
     public ResponseEntity<Map<String, Object>> getIntegrityReport(
             @PathVariable Long watermarkRecordId) {
@@ -105,19 +108,22 @@ public class CustodyEventController {
                         watermarkRecordId));
     }
 
-    // Initialize hashes for legacy custody events
+    // Initialize hashes for legacy custody records
     @PostMapping("/migrate/{watermarkRecordId}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> migrateHashes(
             @PathVariable Long watermarkRecordId) {
 
-        int migratedCount =
+        int migrated =
                 migrationService.initializeHashes(
                         watermarkRecordId);
 
-        return ResponseEntity.ok(Map.of(
+        Map<String, Object> response = Map.of(
                 "watermarkRecordId", watermarkRecordId,
-                "migratedEvents", migratedCount,
-                "message", "Custody hashes initialized"
-        ));
+                "migratedEvents", migrated,
+                "message", "Custody hashes initialized successfully"
+        );
+
+        return ResponseEntity.ok(response);
     }
 }

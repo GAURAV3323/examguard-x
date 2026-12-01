@@ -1,5 +1,7 @@
+
 package com.examguard.paper.entity;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 
@@ -27,18 +29,17 @@ public class QuestionPaper {
 
     private LocalDateTime createdAt;
 
-    // Encrypted question-paper content
+    // Encrypted question paper content
     @Lob
     @Column(columnDefinition = "LONGTEXT")
     private String encryptedContent;
 
-    // SHA-256 hash for integrity verification
+    // SHA-256 integrity hash
     @Column(length = 64)
     private String contentHash;
 
     @PrePersist
     protected void onCreate() {
-
         createdAt = LocalDateTime.now();
 
         if (status == null) {
@@ -86,6 +87,7 @@ public class QuestionPaper {
         return createdAt;
     }
 
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     public String getEncryptedContent() {
         return encryptedContent;
     }
